@@ -12,6 +12,7 @@ const {
   escapeCharacters,
   toPascalCase,
   getFiles,
+  parameterizeQuery,
 } = require('./helpers');
 
 module.exports = async () => {
@@ -83,8 +84,28 @@ module.exports = async () => {
   ]
 
   const variables = getVariables(query);
-  const { selectedProperties, columns } = getProperties(query);
-  const tableNames = getTableNames(query);
+  // Prevent unsafe queries without variables
+  if (variables.length === 0) {
+    throw new Error(
+      'Unsafe query detected. You must use variables like ${id} instead of hardcoded values or ?. ' +
+      'Example: SELECT * FROM dealerships WHERE id = ${id}'
+    );
+  }
+
+  let safeQuery = query;
+  let orderedParams = [];
+
+  if (variables.length > 0) {
+    try {
+      const result = parameterizeQuery(query, variables);
+      safeQuery = result.safeQuery;
+      orderedParams = result.orderedParams;
+    } catch (error) {
+      throw error;
+    }
+  }
+  const { selectedProperties, columns } = getProperties(safeQuery);
+  const tableNames = getTableNames(safeQuery);
 
   const modelDirPath = `${invokedFrom}/src/models`;
   if (!fs.existsSync(modelDirPath)) fs.mkdirSync(modelDirPath);
@@ -215,15 +236,19 @@ module.exports = async () => {
   if (file.indexOf('return new HttpErrors') === -1 && variables.length) {
     method.addStatements(`if(!sqlParams) return new HttpErrors[422]('The sqlParams is required');`);
   }
-  if (file.indexOf(`} = sqlParams;`) === -1 && variables.length) {
-    method.addStatements(`const { ${variables.toString()} } = sqlParams;`);
-  }
   if (file.indexOf('const rawQuery =') === -1) {
-    query = query.replace(/distinct\("([^"]*)"\)/g, 'distinct($1)');
-    method.addStatements(`const rawQuery = \`${escapeCharacters(query)}\``);
+    const cleanedQuery = safeQuery.replace(/distinct\("([^"]*)"\)/g, 'distinct($1)').replace(/;+\s*$/, '');
+    method.addStatements(`const rawQuery = \`${escapeCharacters(cleanedQuery)}\``);
+
+    if (orderedParams.length > 0) {
+      const paramsArray = orderedParams.map(p => `sqlParams.${p}`).join(', ');
+      method.addStatements(`const params = [${paramsArray}];`);
+    } else {
+      method.addStatements('const params = [];');
+    }
   }
-  if (file.indexOf('return this.repo.execute(rawQuery);') === -1) {
-    method.addStatements('return this.repo.execute(rawQuery);');
+  if (file.indexOf('return this.repo.execute(rawQuery, params);') === -1) {
+    method.addStatements('return this.repo.execute(rawQuery, params);');
   }
 
   if (file.indexOf('count') === -1) {
@@ -270,11 +295,18 @@ module.exports = async () => {
     countMethod.addStatements(`const { ${variables.toString()} } = sqlParams;`);
   }
   if (file.indexOf('const rawQuery =') === -1) {
-    query = query.replace(/distinct\("([^"]*)"\)/g, 'distinct($1)');
-    countMethod.addStatements(`const rawQuery = \`select count(*) as count from (${escapeCharacters(query).replace(/\;$/, '')}) as derived\`;`);
+    const cleanedCountQuery = safeQuery.replace(/distinct\("([^"]*)"\)/g, 'distinct($1)').replace(/;+\s*$/, '');
+    countMethod.addStatements(`const rawQuery = \`select count(*) as count from (${escapeCharacters(cleanedCountQuery)}) as derived\`;`);
+
+    if (orderedParams.length > 0) {
+      const paramsArray = orderedParams.map(p => `sqlParams.${p}`).join(', ');
+      countMethod.addStatements(`const params = [${paramsArray}];`);
+    } else {
+        countMethod.addStatements('const params = [];');
+    }
   }
-  if (file.indexOf('return (await this.repo.execute(rawQuery))[0];') === -1) {
-    countMethod.addStatements('return (await this.repo.execute(rawQuery))[0];');
+  if (file.indexOf('return (await this.repo.execute(rawQuery, params))[0];') === -1) {
+    countMethod.addStatements('return (await this.repo.execute(rawQuery, params))[0];');
   }
 
   sourceFile.formatText();
