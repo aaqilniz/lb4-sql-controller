@@ -11,6 +11,19 @@ module.exports.parseQuery = (query) => {
     }
 }
 
+module.exports.parameterizeQuery = (query, variables) => {
+    let orderedParams = [];
+
+    const safeQuery = query.replace(/\$\{(\w+)\}/g, (_, varName) => {
+      if (!variables.includes(varName)) {
+        throw new Error(`Unknown variable in query: ${varName}`);
+      }
+      orderedParams.push(varName);
+      return '?';
+    });
+    return { safeQuery, orderedParams };
+};
+
 module.exports.getTableNames = (query) => {
     const parsedQuery = this.parseQuery(query)[0];
     const names = [];
