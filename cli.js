@@ -15,7 +15,7 @@ const {
 } = require('./helpers');
 
 module.exports = async () => {
-  let { query, path, repoName, controllerName, config } = yargs(process.argv.slice(2)).argv;
+  let { query, path, repoName, controllerName, sqlControllerType, chartType, config } = yargs(process.argv.slice(2)).argv;
 
   if (config && typeof config === 'string') {
     config = JSON.parse(config);
@@ -23,7 +23,11 @@ module.exports = async () => {
     path = config.path;
     repoName = config.repoName;
     controllerName = config.controllerName;
+    sqlControllerType = config.sqlControllerType;
+    chartType = config.chartType;
   }
+
+  sqlControllerType = sqlControllerType || 'table';
 
   if (!query) throw new Error('query is required');
   if (!path) throw new Error('path is required');
@@ -196,7 +200,7 @@ module.exports = async () => {
       name: 'get',
       arguments: [
         `'${path}'`,
-        `{ responses: { default: { description: 'Something unexpected happens.' }, '200': { description: 'Successfully executes the query.', content: { 'application/json': { ${schema ? `schema: ${schema}` : ''} } } } } }`
+        `{ responses: { default: { description: 'Something unexpected happens.' }, '200': { description: 'Successfully executes the query.', content: { 'application/json': { ${schema ? `schema: ${schema}` : ''} } } } }, 'x-generated-by': 'sql-controller-generator', 'x-sql-controller-type': '${sqlControllerType}'${chartType ? `, 'x-chart-type': '${chartType}'` : ''} }`
       ],
     });
   }
@@ -247,7 +251,7 @@ module.exports = async () => {
       name: 'get',
       arguments: [
         `'${path}/count'`,
-        `{ responses: { default: { description: 'Something unexpected happens.' }, '200': { description: 'Successfully executes the query.', content: { 'application/json': { count: { type: 'number' } } } } } }`
+        `{ responses: { default: { description: 'Something unexpected happens.' }, '200': { description: 'Successfully executes the query.', content: { 'application/json': { count: { type: 'number' } } } } }, 'x-generated-by': 'sql-controller-generator', 'x-sql-controller-type': 'groupBy'${chartType ? `, 'x-chart-type': '${chartType}'` : ''} }`
       ],
     });
   }
